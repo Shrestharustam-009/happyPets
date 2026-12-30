@@ -37,6 +37,7 @@ export default function AdminTabReports() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [fetchingReport, setFetchingReport] = useState(false)
   const [selectedMedicalDate, setSelectedMedicalDate] = useState("all")
+  const [medicalPreview, setMedicalPreview] = useState(null) // null | { records, dateLabel }
 
   // QR Code Modal State
   const [qrModalOpen, setQrModalOpen] = useState(false)
@@ -69,6 +70,7 @@ export default function AdminTabReports() {
   const openReport = async (petId, type) => {
     setReportType(type)
     setSelectedMedicalDate("all")
+    setMedicalPreview(null)
     setIsModalOpen(true)
     setFetchingReport(true)
     setReportData(null)
@@ -95,6 +97,7 @@ export default function AdminTabReports() {
     setReportData(null)
     setReportType(null)
     setSelectedMedicalDate("all")
+    setMedicalPreview(null)
   }
 
   // --- PDF Export Logic ---
@@ -153,40 +156,54 @@ export default function AdminTabReports() {
       pdf.text("Medical History", 14, startY - 5)
     }
 
-    const headers = [["Date/Vitals", "Complaint", "Findings/Diagnosis", "Treatment/Meds", "Advice"]]
-    const rows = recordsList.map(m => {
-      let vitals = []
+    recordsList.forEach((m, idx) => {
+      const vitals = []
       if (m.temperature) vitals.push(`Temp: ${m.temperature}`)
       if (m.weight) vitals.push(`Weight: ${m.weight}`)
       if (m.heart_rate) vitals.push(`HR: ${m.heart_rate}`)
       if (m.blood_pressure) vitals.push(`BP: ${m.blood_pressure}`)
       if (m.pulse) vitals.push(`Pulse: ${m.pulse}`)
       if (m.respiration) vitals.push(`Resp: ${m.respiration}`)
-      const vitalsText = vitals.length > 0 ? `\n\n${vitals.join('\n')}` : ''
-      
-      return [
-        `${formatDate(m.visit_date)}\nDr. ${m.vet_name}${vitalsText}`,
-        m.chief_complaint || '-',
-        [m.clinical_findings ? `Findings:\n${m.clinical_findings}` : '', m.primary_diagnosis ? `Tentative:\n${m.primary_diagnosis}` : '', m.differential_diagnoses ? `Diagnosis:\n${m.differential_diagnoses}` : ''].filter(Boolean).join('\n\n') || '-',
-        [m.treatment_interventions ? `Treatment:\n${m.treatment_interventions}` : '', m.prescribed_medicines ? `Prescription:\n${m.prescribed_medicines}` : ''].filter(Boolean).join('\n\n') || '-',
-        m.advice || '-'
-      ]
-    })
 
-    autoTable(pdf, {
-      startY: isMainDoc ? startY : startY,
-      head: headers,
-      body: rows,
-      theme: 'grid',
-      headStyles: { fillColor: [41, 128, 185] },
-      styles: { cellPadding: 3, fontSize: 9, overflow: 'linebreak' },
-      columnStyles: {
-        0: { cellWidth: 30 },
-        1: { cellWidth: 35 },
-        2: { cellWidth: 42 },
-        3: { cellWidth: 45 },
-        4: { cellWidth: 30 }
+      const rows = [
+        ["Date", formatDate(m.visit_date) || "-"],
+        ["Veterinarian", m.vet_name ? `Dr. ${m.vet_name}` : "-"],
+      ]
+      if (vitals.length > 0) {
+        rows.push(["Vitals", vitals.join("  |  ")])
       }
+      rows.push(["Complaint", m.chief_complaint || "-"])
+      rows.push(["Findings", m.clinical_findings || "-"])
+      if (m.primary_diagnosis) {
+        rows.push(["Tentative Diagnosis", m.primary_diagnosis])
+      }
+      if (m.differential_diagnoses) {
+        rows.push(["Diagnosis", m.differential_diagnoses])
+      }
+      if (!m.primary_diagnosis && !m.differential_diagnoses) {
+        rows.push(["Diagnosis", "-"])
+      }
+      rows.push(["Treatment / Interventions", m.treatment_interventions || "-"])
+      rows.push(["Prescription / Medicines", m.prescribed_medicines || "-"])
+      rows.push(["Advice", m.advice || "-"])
+
+      const currentStartY = idx === 0 ? startY : pdf.lastAutoTable.finalY + 8
+
+      autoTable(pdf, {
+        startY: currentStartY,
+        head: [[{
+          content: `Visit Record — ${formatDate(m.visit_date) || "N/A"}${m.vet_name ? ` (Dr. ${m.vet_name})` : ""}`,
+          colSpan: 2
+        }]],
+        body: rows,
+        theme: "grid",
+        headStyles: { fillColor: [41, 128, 185], textColor: 255, fontStyle: "bold", fontSize: 10 },
+        styles: { cellPadding: 3.5, fontSize: 9.5, overflow: "linebreak", valign: "top" },
+        columnStyles: {
+          0: { cellWidth: 48, fontStyle: "bold", fillColor: [245, 248, 252], textColor: [44, 62, 80] },
+          1: { cellWidth: 134, textColor: [55, 65, 81] }
+        }
+      })
     })
 
     if (save) {
@@ -480,6 +497,17 @@ export default function AdminTabReports() {
                               ))}
                             </select>
                             <button
+                              type="button"
+                              onClick={() => setMedicalPreview({
+                                records: selectedMedicalDate === "all" ? reportData.medical : displayedMedical,
+                                dateLabel: selectedMedicalDate === "all" ? null : selectedMedicalDate,
+                              })}
+                              className="text-xs font-semibold text-white bg-blue-600 px-3 py-1 rounded hover:bg-blue-700"
+                            >
+                              View Report
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => {
                                 if (selectedMedicalDate === "all") {
                                   exportMedicalPDF()
@@ -503,15 +531,23 @@ export default function AdminTabReports() {
                             <div key={m.id} className="p-3 border border-border rounded bg-muted/20 text-sm">
                               <div className="flex flex-wrap justify-between items-center gap-2 font-bold mb-2">
                                 <span>{new Date(m.visit_date).toLocaleDateString()}</span>
-                                <div className="flex items-center gap-3">
-                                  <span className="text-primary">Dr. {m.vet_name}</span>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-primary mr-1">Dr. {m.vet_name}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setMedicalPreview({ records: [m], dateLabel: formatDate(m.visit_date) })}
+                                    className="text-xs font-semibold text-white bg-blue-600 px-2.5 py-1 rounded hover:bg-blue-700"
+                                    title="View formatted vertical report in website"
+                                  >
+                                    View Report
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => exportMedicalPDF(null, true, [m], formatDate(m.visit_date))}
                                     className="text-xs font-semibold text-blue-600 bg-blue-50 px-2.5 py-1 rounded hover:bg-blue-100 border border-blue-200"
-                                    title="Save / Download PDF for this date"
+                                    title="Download PDF for this date"
                                   >
-                                    ↓ Download PDF
+                                    ↓ PDF
                                   </button>
                                 </div>
                               </div>
@@ -803,6 +839,120 @@ export default function AdminTabReports() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* In-Website Vertical Medical Report Preview Modal */}
+      {medicalPreview && reportData && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-[60] p-4 overflow-y-auto">
+          <div className="bg-background rounded-xl shadow-2xl w-full max-w-3xl my-8 flex flex-col max-h-[92vh] overflow-hidden border border-border">
+            <div className="flex justify-between items-center px-6 py-4 border-b border-border bg-slate-900 text-white shrink-0">
+              <div>
+                <h3 className="text-base font-bold">
+                  Medical Report Preview{medicalPreview.dateLabel ? ` (${medicalPreview.dateLabel})` : ""}
+                </h3>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Patient: {reportData.patient?.name} · Owner: {reportData.patient?.owner_name}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => exportMedicalPDF(null, true, medicalPreview.records, medicalPreview.dateLabel)}
+                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-lg transition-colors shadow-sm"
+                >
+                  ↓ Download PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMedicalPreview(null)}
+                  className="px-2 py-1 text-slate-300 hover:text-white text-xl leading-none"
+                  title="Close preview"
+                >
+                  &times;
+                </button>
+              </div>
+            </div>
+
+            <div className="p-6 overflow-y-auto flex-1 bg-slate-100">
+              <div className="bg-white max-w-3xl mx-auto p-8 rounded-xl border border-slate-200 shadow-sm space-y-6">
+                <div className="border-b border-slate-200 pb-4">
+                  <h2 className="text-2xl font-bold text-[#2980b9]">HappyPets Clinic</h2>
+                  <p className="text-base font-semibold text-slate-800 mt-1">
+                    {medicalPreview.dateLabel ? `Medical Report (${medicalPreview.dateLabel})` : "Medical History Report"}
+                  </p>
+                  <div className="text-xs text-slate-500 mt-2 space-y-0.5">
+                    <p>Patient: <span className="font-semibold text-slate-700">{reportData.patient?.name} ({reportData.patient?.species} - {reportData.patient?.breed})</span></p>
+                    <p>Owner: <span className="font-semibold text-slate-700">{reportData.patient?.owner_name}</span></p>
+                    <p>Generated on: {new Date().toLocaleDateString()}</p>
+                  </div>
+                </div>
+
+                {medicalPreview.records.map((m) => {
+                  const vitals = []
+                  if (m.temperature) vitals.push(`Temp: ${m.temperature}`)
+                  if (m.weight) vitals.push(`Weight: ${m.weight}`)
+                  if (m.heart_rate) vitals.push(`HR: ${m.heart_rate}`)
+                  if (m.blood_pressure) vitals.push(`BP: ${m.blood_pressure}`)
+                  if (m.pulse) vitals.push(`Pulse: ${m.pulse}`)
+                  if (m.respiration) vitals.push(`Resp: ${m.respiration}`)
+
+                  const rows = [
+                    ["Date", formatDate(m.visit_date) || "-"],
+                    ["Veterinarian", m.vet_name ? `Dr. ${m.vet_name}` : "-"],
+                  ]
+                  if (vitals.length > 0) rows.push(["Vitals", vitals.join("  |  ")])
+                  rows.push(["Complaint", m.chief_complaint || "-"])
+                  rows.push(["Findings", m.clinical_findings || "-"])
+                  if (m.primary_diagnosis) rows.push(["Tentative Diagnosis", m.primary_diagnosis])
+                  if (m.differential_diagnoses) rows.push(["Diagnosis", m.differential_diagnoses])
+                  if (!m.primary_diagnosis && !m.differential_diagnoses) rows.push(["Diagnosis", "-"])
+                  rows.push(["Treatment / Interventions", m.treatment_interventions || "-"])
+                  rows.push(["Prescription / Medicines", m.prescribed_medicines || "-"])
+                  rows.push(["Advice", m.advice || "-"])
+
+                  return (
+                    <div key={m.id} className="overflow-hidden rounded-lg border border-slate-200">
+                      <div className="bg-[#2980b9] text-white font-bold text-sm px-4 py-2.5">
+                        Visit Record — {formatDate(m.visit_date) || "N/A"}{m.vet_name ? ` (Dr. ${m.vet_name})` : ""}
+                      </div>
+                      <table className="w-full text-sm border-collapse">
+                        <tbody>
+                          {rows.map(([label, val]) => (
+                            <tr key={label} className="border-t border-slate-200 align-top">
+                              <th className="w-48 text-left px-4 py-2.5 bg-[#f5f8fc] text-[#2c3e50] font-bold border-r border-slate-200">
+                                {label}
+                              </th>
+                              <td className="px-4 py-2.5 text-slate-700 whitespace-pre-wrap">
+                                {val}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="px-6 py-3.5 border-t border-border bg-background flex justify-end gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => exportMedicalPDF(null, true, medicalPreview.records, medicalPreview.dateLabel)}
+                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition-colors shadow-sm"
+              >
+                ↓ Download PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => setMedicalPreview(null)}
+                className="px-5 py-2 border border-border text-xs font-semibold rounded-lg hover:bg-muted transition-colors"
+              >
+                Close Preview
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
