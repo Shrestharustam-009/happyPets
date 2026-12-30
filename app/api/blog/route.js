@@ -1,5 +1,6 @@
 import { query } from "@/lib/db"
 import { verifyAdminToken } from "@/lib/auth-middleware"
+import { ensureBlogSeoColumns } from "@/lib/schema-helpers"
 
 
 export async function GET(req) {
@@ -51,16 +52,19 @@ export async function GET(req) {
     // Get categories
     const categories = await query("SELECT DISTINCT category FROM blog_posts WHERE is_published = 1")
 
-    return Response.json({
-      posts,
-      categories: categories.map((c) => c.category),
-      pagination: {
-        current_page: page,
-        total_items: total,
-        total_pages: Math.ceil(total / limit),
-        items_per_page: limit,
+    return Response.json(
+      {
+        posts,
+        categories: categories.map((c) => c.category),
+        pagination: {
+          current_page: page,
+          total_items: total,
+          total_pages: Math.ceil(total / limit),
+          items_per_page: limit,
+        },
       },
-    })
+      { headers: { "Cache-Control": "no-store" } }
+    )
   } catch (error) {
     console.error("[v0] Error fetching blog posts:", error)
     return Response.json({ message: "Internal server error" }, { status: 500 })
@@ -81,15 +85,32 @@ export async function POST(req) {
       return Response.json({ message: "Missing required fields" }, { status: 400 })
     }
 
-    const slug = title
+    await ensureBlogSeoColumns()
+
+    const slugSource = seo_slug && seo_slug.trim() ? seo_slug : title
+    const slug = slugSource
       .toLowerCase()
+      .trim()
       .replace(/\s+/g, "-")
       .replace(/[^\w-]/g, "")
 
     const result = await query(
-      `INSERT INTO blog_posts (title, slug, excerpt, content, category, tags, featured_image, is_published, published_at, author_name)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW(), ?)`,
-      [title, slug, excerpt, content, category, tags, featuredImage || null, authorName],
+      `INSERT INTO blog_posts (title, slug, excerpt, content, category, tags, featured_image, is_published, published_at, author_name, seo_title, seo_slug, seo_description, focus_keyphrase)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW(), ?, ?, ?, ?, ?)`,
+      [
+        title,
+        slug,
+        excerpt,
+        content,
+        category,
+        tags,
+        featuredImage || null,
+        authorName,
+        seo_title || null,
+        slug,
+        seo_description || null,
+        focus_keyphrase || null,
+      ],
     )
 
     return Response.json({

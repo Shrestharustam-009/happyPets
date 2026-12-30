@@ -44,7 +44,7 @@ export async function GET(req) {
     sql += " ORDER BY a.appointment_date DESC"
 
     const appointments = await query(sql, params)
-    return Response.json(appointments)
+    return Response.json(appointments, { headers: { "Cache-Control": "no-store" } })
   } catch (error) {
     console.error("[v0] Error fetching appointments:", error)
     return Response.json({ message: "Internal server error" }, { status: 500 })

@@ -425,6 +425,20 @@ export default function AdminTabBlog() {
                   </div>
                 </div>
               </div>
+
+              {/* Live Google Search Snippet Preview */}
+              <div className="bg-white border border-border rounded-lg p-3.5 shadow-sm space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Google Search Preview</p>
+                <div className="text-xs text-emerald-700 truncate">
+                  https://happypets.com.np/blog/{formData.seo_slug || formData.slug || generateSlug(formData.title || "your-post-slug")}
+                </div>
+                <div className="text-base font-medium text-blue-700 truncate">
+                  {formData.seo_title || formData.title || "Your SEO Title Appears Here"}
+                </div>
+                <div className="text-xs text-slate-600 line-clamp-2">
+                  {formData.seo_description || formData.excerpt || "Your meta description preview will appear here so you can check how it looks in Google search results."}
+                </div>
+              </div>
             </div>
             <div className="flex gap-4">
               <button
@@ -490,6 +504,17 @@ export default function AdminTabBlog() {
                         </div>
                         <div className="text-xs text-muted-foreground max-w-xs truncate">
                           {post.excerpt}
+                        </div>
+                        <div className="mt-1">
+                          {post.seo_title && post.seo_description ? (
+                            <span className="inline-block px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px] font-semibold">
+                              SEO Ready
+                            </span>
+                          ) : (
+                            <span className="inline-block px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded text-[10px] font-semibold">
+                              Missing SEO
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-foreground">

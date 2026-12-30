@@ -2,12 +2,14 @@
 import { fetchWithAuth } from "@/lib/api"
 
 import { useState, useEffect } from "react"
+import { AlertCircle } from "lucide-react"
 
 
 export default function AdminTabOrders() {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState("all")
+  const [pendingCount, setPendingCount] = useState(0)
 
   useEffect(() => {
     fetchOrders()
@@ -17,14 +19,25 @@ export default function AdminTabOrders() {
     setLoading(true)
     try {
       const url = filter === "all" ? "/api/orders" : `/api/orders?status=${filter}`
-      const response = await fetchWithAuth(url, {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem("adminToken")}`,
-        },
-      })
-      if (response.ok) {
-        const data = await response.json()
+      const [listRes, pendingRes] = await Promise.all([
+        fetchWithAuth(url, {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem("adminToken")}`,
+          },
+        }),
+        fetchWithAuth("/api/orders?status=pending", {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem("adminToken")}`,
+          },
+        }),
+      ])
+      if (listRes.ok) {
+        const data = await listRes.json()
         setOrders(data)
+      }
+      if (pendingRes.ok) {
+        const pData = await pendingRes.json()
+        setPendingCount(Array.isArray(pData) ? pData.length : 0)
       }
     } catch (error) {
       console.error("[v0] Error fetching orders:", error)
@@ -44,7 +57,8 @@ export default function AdminTabOrders() {
         body: JSON.stringify({ status: newStatus }),
       })
       if (response.ok) {
-        fetchOrders()
+        await fetchOrders()
+        window.dispatchEvent(new Event("admin-notifications-refresh"))
       }
     } catch (error) {
       console.error("[v0] Error updating order:", error)
@@ -63,7 +77,30 @@ export default function AdminTabOrders() {
   }
 
   return (
-    <div>
+    <div className="space-y-6">
+      {pendingCount > 0 && (
+        <div className="bg-red-50 border-l-4 border-red-500 p-4 rounded-md flex items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-red-500 animate-bounce shrink-0" />
+            <div>
+              <p className="text-red-800 font-bold text-sm">Pending Orders</p>
+              <p className="text-red-700 text-xs mt-0.5">
+                You have {pendingCount} pending {pendingCount === 1 ? "order" : "orders"} awaiting processing.
+              </p>
+            </div>
+          </div>
+          {filter !== "pending" && (
+            <button
+              type="button"
+              onClick={() => setFilter("pending")}
+              className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-md transition-colors shrink-0"
+            >
+              View Pending
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-bold">Manage Orders</h2>
         <select

@@ -1,7 +1,7 @@
 "use client"
 import { fetchWithAuth } from "@/lib/api"
 import { useState, useEffect } from "react"
-import { Plus, Shield, X, Check } from "lucide-react"
+import { Plus, Shield, X, Check, KeyRound, Eye, EyeOff } from "lucide-react"
 
 // Must match the tab IDs in layout.jsx
 const ALL_TAB_OPTIONS = [
@@ -9,7 +9,8 @@ const ALL_TAB_OPTIONS = [
   { id: "appointments", label: "Appointments" },
   { id: "reminders", label: "Reminders" },
   { id: "medical_records", label: "Medical Records" },
-  { id: "vaccinations", label: "Vaccinations" },
+  // Hidden from admin sidebar per request
+  // { id: "vaccinations", label: "Vaccinations" },
   { id: "consent_forms", label: "Consent Forms" },
   { id: "test_reports", label: "Test Reports" },
   { id: "billing", label: "Billing" },
@@ -41,6 +42,15 @@ export default function AdminTabUsers() {
   const [accessUser, setAccessUser] = useState(null)
   const [selectedTabs, setSelectedTabs] = useState([])
   const [accessSaving, setAccessSaving] = useState(false)
+
+  // Reset Password modal state
+  const [resetPwdUser, setResetPwdUser] = useState(null)
+  const [resetNewPwd, setResetNewPwd] = useState("")
+  const [resetConfirmPwd, setResetConfirmPwd] = useState("")
+  const [showResetPwd, setShowResetPwd] = useState(false)
+  const [resetSaving, setResetSaving] = useState(false)
+  const [resetError, setResetError] = useState("")
+  const [resetSuccess, setResetSuccess] = useState("")
 
   useEffect(() => {
     fetchUsers()
@@ -217,6 +227,53 @@ export default function AdminTabUsers() {
     }
   }
 
+  const openResetPasswordModal = (user) => {
+    setResetPwdUser(user)
+    setResetNewPwd("")
+    setResetConfirmPwd("")
+    setShowResetPwd(false)
+    setResetError("")
+    setResetSuccess("")
+  }
+
+  const handleResetUserPassword = async (e) => {
+    e.preventDefault()
+    setResetError("")
+    setResetSuccess("")
+    if (!resetPwdUser) return
+    if (resetNewPwd.length < 6) {
+      setResetError("Password must be at least 6 characters long.")
+      return
+    }
+    if (resetNewPwd !== resetConfirmPwd) {
+      setResetError("Passwords do not match.")
+      return
+    }
+    setResetSaving(true)
+    try {
+      const res = await fetchWithAuth(`/api/users/${resetPwdUser.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("adminToken")}`,
+        },
+        body: JSON.stringify({ password: resetNewPwd }),
+      })
+      const data = await res.json()
+      if (res.ok) {
+        setResetSuccess("Password updated successfully!")
+        setTimeout(() => setResetPwdUser(null), 1100)
+      } else {
+        setResetError(data.error || data.message || "Failed to update password")
+      }
+    } catch (err) {
+      console.error(err)
+      setResetError("Failed to update password")
+    } finally {
+      setResetSaving(false)
+    }
+  }
+
   const roleOptions = [
     { value: "admin", label: "Administrator" },
     { value: "vet", label: "Veterinarian" },
@@ -317,16 +374,26 @@ export default function AdminTabUsers() {
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <button
-                      onClick={() => toggleUserStatus(user.id, user.isActive)}
-                      className={`px-3 py-1 rounded text-sm font-medium ${
-                        user.isActive
-                          ? "bg-red-100 text-red-800 hover:bg-red-200"
-                          : "bg-blue-100 text-blue-800 hover:bg-blue-200"
-                      }`}
-                    >
-                      {user.isActive ? "Deactivate" : "Activate"}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => openResetPasswordModal(user)}
+                        className="px-2.5 py-1 rounded text-xs font-semibold bg-amber-100 text-amber-800 hover:bg-amber-200 transition-colors cursor-pointer inline-flex items-center gap-1"
+                        title="Change / Reset Password"
+                      >
+                        <KeyRound className="w-3 h-3" />
+                        Password
+                      </button>
+                      <button
+                        onClick={() => toggleUserStatus(user.id, user.isActive)}
+                        className={`px-3 py-1 rounded text-sm font-medium ${
+                          user.isActive
+                            ? "bg-red-100 text-red-800 hover:bg-red-200"
+                            : "bg-blue-100 text-blue-800 hover:bg-blue-200"
+                        }`}
+                      >
+                        {user.isActive ? "Deactivate" : "Activate"}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -508,6 +575,82 @@ export default function AdminTabUsers() {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reset User Password Modal */}
+      {resetPwdUser && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-background border border-border p-6 rounded-2xl max-w-md w-full space-y-4 shadow-xl">
+            <div className="flex justify-between items-center">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <KeyRound className="w-5 h-5 text-amber-600" />
+                  Reset Password
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">{resetPwdUser.fullName} ({resetPwdUser.email})</p>
+              </div>
+              <button onClick={() => setResetPwdUser(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleResetUserPassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1 uppercase tracking-wider text-slate-500">New Password *</label>
+                <div className="relative">
+                  <input
+                    type={showResetPwd ? "text" : "password"}
+                    value={resetNewPwd}
+                    onChange={(e) => setResetNewPwd(e.target.value)}
+                    placeholder="Minimum 6 characters"
+                    required
+                    minLength={6}
+                    className="w-full px-3 py-2 pr-10 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary bg-background text-foreground"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowResetPwd(!showResetPwd)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    {showResetPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1 uppercase tracking-wider text-slate-500">Confirm Password *</label>
+                <input
+                  type={showResetPwd ? "text" : "password"}
+                  value={resetConfirmPwd}
+                  onChange={(e) => setResetConfirmPwd(e.target.value)}
+                  placeholder="Re-enter new password"
+                  required
+                  minLength={6}
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary bg-background text-foreground"
+                />
+              </div>
+
+              {resetError && <p className="text-xs font-medium text-red-600 bg-red-50 px-3 py-2 rounded-lg">{resetError}</p>}
+              {resetSuccess && <p className="text-xs font-medium text-green-700 bg-green-50 px-3 py-2 rounded-lg">{resetSuccess}</p>}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setResetPwdUser(null)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold text-sm transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={resetSaving}
+                  className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-semibold text-sm shadow-md transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {resetSaving ? "Updating..." : "Set Password"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

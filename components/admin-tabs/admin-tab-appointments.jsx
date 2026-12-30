@@ -2,12 +2,14 @@
 import { fetchWithAuth } from "@/lib/api"
 
 import { useState, useEffect } from "react"
+import { AlertCircle } from "lucide-react"
 
 
 export default function AdminTabAppointments() {
   const [appointments, setAppointments] = useState([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState("all")
+  const [pendingCount, setPendingCount] = useState(0)
 
   useEffect(() => {
     let isMounted = true
@@ -17,15 +19,27 @@ export default function AdminTabAppointments() {
       setLoading(true)
       try {
         const url = filter === "all" ? "/api/appointments" : `/api/appointments?status=${filter}`
-        const response = await fetchWithAuth(url, {
-          signal: controller.signal,
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("adminToken")}`,
-          },
-        })
-        if (response.ok) {
-          const data = await response.json()
+        const [listRes, pendingRes] = await Promise.all([
+          fetchWithAuth(url, {
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${localStorage.getItem("adminToken")}`,
+            },
+          }),
+          fetchWithAuth("/api/appointments?status=pending", {
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${localStorage.getItem("adminToken")}`,
+            },
+          }),
+        ])
+        if (listRes.ok) {
+          const data = await listRes.json()
           if (isMounted) setAppointments(data)
+        }
+        if (pendingRes.ok) {
+          const pData = await pendingRes.json()
+          if (isMounted) setPendingCount(Array.isArray(pData) ? pData.length : 0)
         }
       } catch (error) {
         if (error.name === 'AbortError') {
@@ -48,6 +62,7 @@ export default function AdminTabAppointments() {
 
   const updateAppointmentStatus = async (appointmentId, newStatus) => {
     try {
+      const prevAppt = appointments.find(a => a.id === appointmentId)
       const response = await fetchWithAuth(`/api/appointments/${appointmentId}`, {
         method: "PUT",
         headers: {
@@ -61,6 +76,11 @@ export default function AdminTabAppointments() {
         setAppointments(prev => prev.map(appt => 
           appt.id === appointmentId ? { ...appt, status: newStatus } : appt
         ))
+        if (prevAppt && prevAppt.status !== newStatus) {
+          if (prevAppt.status === "pending") setPendingCount(c => Math.max(0, c - 1))
+          else if (newStatus === "pending") setPendingCount(c => c + 1)
+        }
+        window.dispatchEvent(new Event("admin-notifications-refresh"))
       }
     } catch (error) {
       console.error("[v0] Error updating appointment:", error)
@@ -78,7 +98,30 @@ export default function AdminTabAppointments() {
   }
 
   return (
-    <div>
+    <div className="space-y-6">
+      {pendingCount > 0 && (
+        <div className="bg-red-50 border-l-4 border-red-500 p-4 rounded-md flex items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-red-500 animate-bounce shrink-0" />
+            <div>
+              <p className="text-red-800 font-bold text-sm">Pending Appointments</p>
+              <p className="text-red-700 text-xs mt-0.5">
+                You have {pendingCount} pending {pendingCount === 1 ? "appointment" : "appointments"} awaiting confirmation.
+              </p>
+            </div>
+          </div>
+          {filter !== "pending" && (
+            <button
+              type="button"
+              onClick={() => setFilter("pending")}
+              className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-md transition-colors shrink-0"
+            >
+              View Pending
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-bold">Manage Appointments</h2>
         <select
@@ -125,7 +168,7 @@ export default function AdminTabAppointments() {
                     <td className="px-6 py-4 whitespace-nowrap">{appt.petName}</td>
                     <td className="px-6 py-4 whitespace-nowrap">{appt.serviceName}</td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
-                      {new Date(appt.appointmentDate).toLocaleString()}
+                      {appt.appointment_date || appt.appointmentDate ? new Date(appt.appointment_date || appt.appointmentDate).toLocaleString() : "-"}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${getStatusColor(appt.status)}`}>

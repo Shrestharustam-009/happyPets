@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { query } from "@/lib/db"
 import { validateAdminRequest } from "@/lib/auth-middleware"
+import { ensureUserNotesColumn } from "@/lib/schema-helpers"
 
 export async function PUT(request, { params }) {
   try {
@@ -78,12 +79,14 @@ export async function PATCH(request, { params }) {
 
     const { notes } = body;
 
+    await ensureUserNotesColumn()
+
     await query(
       "UPDATE users SET notes = ? WHERE id = ?",
       [notes || null, id]
     )
 
-    return NextResponse.json({ message: "Notes updated successfully" })
+    return NextResponse.json({ message: "Notes updated successfully", notes: notes || "" })
   } catch (error) {
     console.error("[v0] Error updating client notes:", error)
     return NextResponse.json({ error: "Failed to update notes" }, { status: 500 })

@@ -36,6 +36,7 @@ export default function AdminTabReports() {
   const [reportType, setReportType] = useState(null) // 'medical', 'vaccination', 'billing', 'full'
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [fetchingReport, setFetchingReport] = useState(false)
+  const [selectedMedicalDate, setSelectedMedicalDate] = useState("all")
 
   // QR Code Modal State
   const [qrModalOpen, setQrModalOpen] = useState(false)
@@ -67,6 +68,7 @@ export default function AdminTabReports() {
 
   const openReport = async (petId, type) => {
     setReportType(type)
+    setSelectedMedicalDate("all")
     setIsModalOpen(true)
     setFetchingReport(true)
     setReportData(null)
@@ -92,6 +94,7 @@ export default function AdminTabReports() {
     setIsModalOpen(false)
     setReportData(null)
     setReportType(null)
+    setSelectedMedicalDate("all")
   }
 
   // --- PDF Export Logic ---
@@ -135,12 +138,14 @@ export default function AdminTabReports() {
     return 60 // returns the Y position to start the table
   }
 
-  const exportMedicalPDF = (doc = null, save = true) => {
+  const exportMedicalPDF = (doc = null, save = true, customRecords = null, dateLabel = null) => {
     if (!reportData || !reportData.medical) return
+    const recordsList = customRecords || reportData.medical
     const isMainDoc = !doc
     const pdf = doc || new jsPDF()
     
-    const startY = isMainDoc ? generatePDFHeader(pdf, "Medical History Report") : pdf.lastAutoTable.finalY + 15
+    const pdfTitle = dateLabel ? `Medical Report (${dateLabel})` : "Medical History Report"
+    const startY = isMainDoc ? generatePDFHeader(pdf, pdfTitle) : pdf.lastAutoTable.finalY + 15
     
     if (!isMainDoc) {
       pdf.setFontSize(14)
@@ -149,7 +154,7 @@ export default function AdminTabReports() {
     }
 
     const headers = [["Date/Vitals", "Complaint", "Findings/Diagnosis", "Treatment/Meds", "Advice"]]
-    const rows = reportData.medical.map(m => {
+    const rows = recordsList.map(m => {
       let vitals = []
       if (m.temperature) vitals.push(`Temp: ${m.temperature}`)
       if (m.weight) vitals.push(`Weight: ${m.weight}`)
@@ -184,7 +189,10 @@ export default function AdminTabReports() {
       }
     })
 
-    if (save) pdf.save(`${reportData.patient.name}_Medical_Report.pdf`)
+    if (save) {
+      const suffix = dateLabel ? `_${dateLabel}` : ""
+      pdf.save(`${reportData.patient.name}_Medical_Report${suffix}.pdf`)
+    }
   }
 
   const exportVaccinationPDF = (doc = null, save = true) => {
@@ -449,26 +457,63 @@ export default function AdminTabReports() {
                 <div className="space-y-8">
 
                   {/* Medical Section */}
-                  {(reportType === 'medical' || reportType === 'full') && (
+                  {(reportType === 'medical' || reportType === 'full') && (() => {
+                    const uniqueDates = Array.from(new Set((reportData.medical || []).map(m => formatDate(m.visit_date)).filter(Boolean)))
+                    const displayedMedical = selectedMedicalDate === "all"
+                      ? reportData.medical
+                      : reportData.medical.filter(m => formatDate(m.visit_date) === selectedMedicalDate)
+
+                    return (
                     <div className="bg-background p-5 rounded-lg border border-border shadow-sm">
-                      <div className="flex justify-between items-center mb-4 border-b border-border pb-2">
-                        <h4 className="font-bold text-lg text-blue-600">Medical History ({reportData.medical.length} records)</h4>
-                        {reportType !== 'full' && (
-                          <button onClick={() => exportMedicalPDF()} className="text-xs font-semibold text-blue-600 bg-blue-50 px-3 py-1 rounded hover:bg-blue-100">
-                            ↓ Download PDF
-                          </button>
+                      <div className="flex flex-wrap justify-between items-center gap-2 mb-4 border-b border-border pb-2">
+                        <h4 className="font-bold text-lg text-blue-600">Medical History ({displayedMedical.length} records)</h4>
+                        {reportData.medical.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              value={selectedMedicalDate}
+                              onChange={(e) => setSelectedMedicalDate(e.target.value)}
+                              className="text-xs border border-border rounded px-2.5 py-1 bg-background font-semibold text-foreground"
+                            >
+                              <option value="all">All Dates ({reportData.medical.length})</option>
+                              {uniqueDates.map(d => (
+                                <option key={d} value={d}>{d}</option>
+                              ))}
+                            </select>
+                            <button
+                              onClick={() => {
+                                if (selectedMedicalDate === "all") {
+                                  exportMedicalPDF()
+                                } else {
+                                  exportMedicalPDF(null, true, displayedMedical, selectedMedicalDate)
+                                }
+                              }}
+                              className="text-xs font-semibold text-blue-600 bg-blue-50 px-3 py-1 rounded hover:bg-blue-100 border border-blue-200"
+                            >
+                              ↓ {selectedMedicalDate === "all" ? "Download All PDF" : `Download ${selectedMedicalDate} PDF`}
+                            </button>
+                          </div>
                         )}
                       </div>
 
-                      {reportData.medical.length === 0 ? (
+                      {displayedMedical.length === 0 ? (
                         <p className="text-sm text-muted-foreground italic">No medical records found.</p>
                       ) : (
                         <div className="space-y-4">
-                          {reportData.medical.map(m => (
+                          {displayedMedical.map(m => (
                             <div key={m.id} className="p-3 border border-border rounded bg-muted/20 text-sm">
-                              <div className="flex justify-between font-bold mb-2">
+                              <div className="flex flex-wrap justify-between items-center gap-2 font-bold mb-2">
                                 <span>{new Date(m.visit_date).toLocaleDateString()}</span>
-                                <span className="text-primary">Dr. {m.vet_name}</span>
+                                <div className="flex items-center gap-3">
+                                  <span className="text-primary">Dr. {m.vet_name}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => exportMedicalPDF(null, true, [m], formatDate(m.visit_date))}
+                                    className="text-xs font-semibold text-blue-600 bg-blue-50 px-2.5 py-1 rounded hover:bg-blue-100 border border-blue-200"
+                                    title="Save / Download PDF for this date"
+                                  >
+                                    ↓ Download PDF
+                                  </button>
+                                </div>
                               </div>
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-2">
                                 {m.chief_complaint && <div><span className="font-semibold text-muted-foreground text-xs uppercase">Complaint:</span> <br />{m.chief_complaint}</div>}
@@ -508,7 +553,8 @@ export default function AdminTabReports() {
                         </div>
                       )}
                     </div>
-                  )}
+                    )
+                  })()}
 
                   {/* Vaccination Section */}
                   {(reportType === 'vaccination' || reportType === 'full') && (

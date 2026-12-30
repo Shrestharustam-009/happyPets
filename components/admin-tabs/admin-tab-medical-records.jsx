@@ -25,6 +25,91 @@ export default function AdminTabMedicalRecords() {
 
   // Profile view modal state
   const [profileModal, setProfileModal] = useState(null) // null | { client, pet, petRecords }
+  const [ownerActivities, setOwnerActivities] = useState(null)
+  const [loadingActivities, setLoadingActivities] = useState(false)
+  const [activityFilter, setActivityFilter] = useState("all")
+  const [activityPetFilter, setActivityPetFilter] = useState("all")
+
+  // Client password reset modal state (Admin only)
+  const [resetClientPwdTarget, setResetClientPwdTarget] = useState(null)
+  const [clientNewPassword, setClientNewPassword] = useState("")
+  const [clientConfirmPassword, setClientConfirmPassword] = useState("")
+  const [savingClientPwd, setSavingClientPwd] = useState(false)
+  const [clientPwdError, setClientPwdError] = useState("")
+  const [clientPwdSuccess, setClientPwdSuccess] = useState("")
+
+  useEffect(() => {
+    const clientId = profileModal?.client?.id
+    if (!clientId) {
+      setOwnerActivities(null)
+      return
+    }
+    setActivityFilter("all")
+    setActivityPetFilter(profileModal?.pet?.id ? String(profileModal.pet.id) : "all")
+    let cancelled = false
+    const loadActivities = async () => {
+      setLoadingActivities(true)
+      try {
+        const res = await fetchWithAuth(`/api/admin/clients/${clientId}/activities`)
+        if (res.ok && !cancelled) {
+          const data = await res.json()
+          setOwnerActivities(data)
+        }
+      } catch (err) {
+        console.error("Failed to fetch owner activities:", err)
+      } finally {
+        if (!cancelled) setLoadingActivities(false)
+      }
+    }
+    loadActivities()
+    return () => { cancelled = true }
+  }, [profileModal?.client?.id, profileModal?.pet?.id])
+
+  const openClientPasswordReset = (client) => {
+    setResetClientPwdTarget(client)
+    setClientNewPassword("")
+    setClientConfirmPassword("")
+    setClientPwdError("")
+    setClientPwdSuccess("")
+  }
+
+  const handleResetClientPassword = async (e) => {
+    e.preventDefault()
+    setClientPwdError("")
+    setClientPwdSuccess("")
+    if (!resetClientPwdTarget) return
+    if (clientNewPassword.length < 6) {
+      setClientPwdError("Password must be at least 6 characters long.")
+      return
+    }
+    if (clientNewPassword !== clientConfirmPassword) {
+      setClientPwdError("Passwords do not match.")
+      return
+    }
+    setSavingClientPwd(true)
+    try {
+      const res = await fetchWithAuth(`/api/users/${resetClientPwdTarget.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("adminToken")}`,
+        },
+        body: JSON.stringify({ password: clientNewPassword }),
+      })
+      const data = await res.json()
+      if (res.ok) {
+        setClientPwdSuccess("Client password updated successfully!")
+        setTimeout(() => setResetClientPwdTarget(null), 1100)
+      } else {
+        setClientPwdError(data.error || data.message || "Failed to update password")
+      }
+    } catch (err) {
+      console.error(err)
+      setClientPwdError("Failed to update password")
+    } finally {
+      setSavingClientPwd(false)
+    }
+  }
 
   const handleDeleteAllClientRecords = async (clientId) => {
     if (confirm("Are you sure you want to delete ALL medical records (visits) for this client? This action cannot be undone.")) {
@@ -743,7 +828,17 @@ export default function AdminTabMedicalRecords() {
                     {client.address && <span><strong>Address:</strong> {client.address}</span>}
                   </div>
                 </div>
-                <div className="flex items-center gap-3 shrink-0">
+                <div className="flex items-center gap-3 shrink-0 flex-wrap">
+                  {isAdmin && (
+                    <button
+                      onClick={() => openClientPasswordReset(client)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold transition-colors"
+                      title="Reset Client Password"
+                    >
+                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
+                      Reset Password
+                    </button>
+                  )}
                   <button
                     onClick={() => setProfileModal({ client, pet: null, petRecords: [] })}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition-colors"
@@ -1006,6 +1101,12 @@ export default function AdminTabMedicalRecords() {
                       <p className="text-[10px] text-slate-400 font-semibold uppercase">Registered Pets</p>
                       <p className="text-sm font-bold text-blue-700 mt-0.5">{allClientPets.length}</p>
                     </div>
+                    {(ownerActivities?.client?.notes || pc?.notes) && (
+                      <div className="col-span-2 sm:col-span-3 pt-2 border-t border-slate-200">
+                        <p className="text-[10px] text-amber-700 font-semibold uppercase">Client Notes</p>
+                        <p className="text-sm text-slate-700 mt-0.5 whitespace-pre-wrap">{ownerActivities?.client?.notes || pc?.notes}</p>
+                      </div>
+                    )}
                   </div>
                 </section>
 
@@ -1110,6 +1211,146 @@ export default function AdminTabMedicalRecords() {
                     )}
                   </section>
                 )}
+
+                {/* All Software Activities Section */}
+                {(() => {
+                  const rawTimeline = ownerActivities?.timeline || []
+                  const petFiltered = activityPetFilter === "all"
+                    ? rawTimeline
+                    : rawTimeline.filter(item => item.pet_id !== null && String(item.pet_id) === String(activityPetFilter))
+
+                  const categories = [
+                    { key: "all", label: "All" },
+                    { key: "Medical", label: "Medical" },
+                    { key: "Test Report", label: "Test Reports" },
+                    { key: "Vaccination", label: "Vaccinations" },
+                    { key: "Reminder", label: "Reminders" },
+                    { key: "Billing", label: "Billing" },
+                    { key: "Appointment", label: "Appointments" },
+                    { key: "Consent Form", label: "Consent Forms" },
+                    { key: "Order", label: "Orders" },
+                  ]
+
+                  const visibleTimeline = activityFilter === "all"
+                    ? petFiltered
+                    : petFiltered.filter(item => item.type === activityFilter)
+
+                  const badgeColor = (t) => {
+                    switch (t) {
+                      case "Medical": return "bg-blue-100 text-blue-700 border-blue-200"
+                      case "Test Report": return "bg-purple-100 text-purple-700 border-purple-200"
+                      case "Vaccination": return "bg-sky-100 text-sky-700 border-sky-200"
+                      case "Reminder": return "bg-amber-100 text-amber-800 border-amber-200"
+                      case "Billing": return "bg-emerald-100 text-emerald-700 border-emerald-200"
+                      case "Appointment": return "bg-indigo-100 text-indigo-700 border-indigo-200"
+                      case "Consent Form": return "bg-teal-100 text-teal-700 border-teal-200"
+                      case "Order": return "bg-orange-100 text-orange-700 border-orange-200"
+                      default: return "bg-slate-100 text-slate-700 border-slate-200"
+                    }
+                  }
+
+                  return (
+                    <section className="print:break-inside-auto">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                        <h4 className="text-xs font-bold uppercase tracking-widest text-slate-400">
+                          All Software Activities ({visibleTimeline.length})
+                        </h4>
+                        {allClientPets.length > 0 && (
+                          <select
+                            value={activityPetFilter}
+                            onChange={(e) => setActivityPetFilter(e.target.value)}
+                            className="text-xs border border-slate-300 rounded-lg px-2.5 py-1 bg-white text-slate-700 font-semibold focus:outline-none print:hidden"
+                          >
+                            <option value="all">All Pets ({allClientPets.length})</option>
+                            {allClientPets.map(p => (
+                              <option key={p.id} value={String(p.id)}>{p.name} ({p.species})</option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+
+                      {/* Category Filter Pills */}
+                      <div className="flex flex-wrap gap-1.5 mb-3 print:hidden">
+                        {categories.map(cat => {
+                          const count = cat.key === "all"
+                            ? petFiltered.length
+                            : petFiltered.filter(item => item.type === cat.key).length
+                          if (cat.key !== "all" && count === 0) return null
+                          const active = activityFilter === cat.key
+                          return (
+                            <button
+                              key={cat.key}
+                              type="button"
+                              onClick={() => setActivityFilter(cat.key)}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors border ${
+                                active
+                                  ? "bg-slate-900 text-white border-slate-900"
+                                  : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                              }`}
+                            >
+                              {cat.label} ({count})
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      {loadingActivities ? (
+                        <div className="py-8 text-center text-xs text-slate-500">Loading all clinic activities...</div>
+                      ) : visibleTimeline.length === 0 ? (
+                        <div className="py-6 text-center text-xs text-slate-400 italic border border-dashed border-slate-200 rounded-xl">
+                          No recorded activities found for this selection.
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1 print:max-h-none print:overflow-visible">
+                          {visibleTimeline.map(item => (
+                            <div key={item.uid} className="border border-slate-200 rounded-xl p-3 bg-white hover:bg-slate-50/70 transition-colors">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${badgeColor(item.type)}`}>
+                                    {item.type}
+                                  </span>
+                                  {item.pet_name && (
+                                    <span className="text-xs font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                                      Pet: {item.pet_name}
+                                    </span>
+                                  )}
+                                  {item.status && (
+                                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                                      {item.status}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[11px] text-slate-500 font-medium">
+                                  {item.date ? new Date(item.date).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) : "—"}
+                                </span>
+                              </div>
+                              <div className="mt-1.5 flex items-start justify-between gap-3">
+                                <div>
+                                  <p className="text-sm font-bold text-slate-800">{item.title}</p>
+                                  {item.subtitle && <p className="text-xs text-slate-500 mt-0.5">{item.subtitle}</p>}
+                                  {item.details && <p className="text-xs text-slate-600 mt-1 line-clamp-2">{item.details}</p>}
+                                </div>
+                                <div className="flex flex-col items-end gap-1 shrink-0">
+                                  {item.meta && <span className="text-xs font-bold text-emerald-700">{item.meta}</span>}
+                                  {item.url && (
+                                    <a
+                                      href={item.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-[11px] font-semibold text-blue-600 hover:underline print:hidden"
+                                    >
+                                      Open File / View
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  )
+                })()}
 
                 {/* Print footer */}
                 <div className="hidden print:block border-t border-slate-200 pt-4 text-center">
@@ -1855,6 +2096,71 @@ export default function AdminTabMedicalRecords() {
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* Client Password Reset Modal */}
+      {resetClientPwdTarget && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-background border border-border rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex justify-between items-center">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">Reset Client Password</h3>
+                <p className="text-xs text-slate-500 mt-0.5">{resetClientPwdTarget.full_name} ({resetClientPwdTarget.email})</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetClientPwdTarget(null)}
+                className="text-slate-400 hover:text-slate-600 text-xl font-bold leading-none"
+              >
+                &times;
+              </button>
+            </div>
+            <form onSubmit={handleResetClientPassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">New Password *</label>
+                <input
+                  type="password"
+                  value={clientNewPassword}
+                  onChange={(e) => setClientNewPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  required
+                  minLength={6}
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Confirm Password *</label>
+                <input
+                  type="password"
+                  value={clientConfirmPassword}
+                  onChange={(e) => setClientConfirmPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  required
+                  minLength={6}
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background"
+                />
+              </div>
+              {clientPwdError && <p className="text-xs font-medium text-red-600 bg-red-50 px-3 py-2 rounded-lg">{clientPwdError}</p>}
+              {clientPwdSuccess && <p className="text-xs font-medium text-green-700 bg-green-50 px-3 py-2 rounded-lg">{clientPwdSuccess}</p>}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setResetClientPwdTarget(null)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingClientPwd}
+                  className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-semibold text-sm disabled:opacity-50"
+                >
+                  {savingClientPwd ? "Updating..." : "Set Password"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

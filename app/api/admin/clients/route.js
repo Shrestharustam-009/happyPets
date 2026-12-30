@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { query } from "@/lib/db"
 import bcrypt from "bcryptjs"
 import { validateAdminRequest } from "@/lib/auth-middleware"
+import { ensureUserNotesColumn } from "@/lib/schema-helpers"
 import crypto from "crypto"
 
 export async function GET(request) {
@@ -10,9 +11,19 @@ export async function GET(request) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
-    const clients = await query(
-      "SELECT id, email, full_name, phone_number, address, is_active, created_at FROM users WHERE role IN ('client', 'user') ORDER BY created_at DESC"
-    )
+    await ensureUserNotesColumn()
+
+    let clients
+    try {
+      clients = await query(
+        "SELECT id, email, full_name, phone_number, alt_phone_number, address, notes, is_active, created_at FROM users WHERE role IN ('client', 'user') ORDER BY created_at DESC"
+      )
+    } catch (err) {
+      if (err?.code !== "ER_BAD_FIELD_ERROR") throw err
+      clients = await query(
+        "SELECT id, email, full_name, phone_number, address, notes, is_active, created_at FROM users WHERE role IN ('client', 'user') ORDER BY created_at DESC"
+      )
+    }
     return NextResponse.json(clients, { headers: { "Cache-Control": "no-store" } })
   } catch (error) {
     console.error("[v0] Error fetching clients:", error)

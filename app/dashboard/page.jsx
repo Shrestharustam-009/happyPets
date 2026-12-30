@@ -5,11 +5,20 @@ import { useRouter } from "next/navigation"
 import Header from "@/components/header"
 import Footer from "@/components/footer"
 import Link from "next/link"
+import { KeyRound, X, Eye, EyeOff } from "lucide-react"
 
 export default function DashboardPage() {
   const router = useRouter()
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [isPwdModalOpen, setIsPwdModalOpen] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState("")
+  const [newPassword, setNewPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("")
+  const [showPwd, setShowPwd] = useState(false)
+  const [pwdSaving, setPwdSaving] = useState(false)
+  const [pwdError, setPwdError] = useState("")
+  const [pwdSuccess, setPwdSuccess] = useState("")
 
   useEffect(() => {
     const userData = localStorage.getItem("user")
@@ -25,6 +34,46 @@ export default function DashboardPage() {
     localStorage.removeItem("authToken")
     localStorage.removeItem("user")
     router.push("/")
+  }
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault()
+    setPwdError("")
+    setPwdSuccess("")
+    if (newPassword.length < 6) {
+      setPwdError("New password must be at least 6 characters.")
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setPwdError("New password and confirmation do not match.")
+      return
+    }
+    setPwdSaving(true)
+    try {
+      const token = localStorage.getItem("authToken")
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      })
+      const data = await res.json()
+      if (res.ok) {
+        setPwdSuccess("Password updated successfully!")
+        setCurrentPassword("")
+        setNewPassword("")
+        setConfirmPassword("")
+        setTimeout(() => setIsPwdModalOpen(false), 1200)
+      } else {
+        setPwdError(data.error || data.message || "Failed to update password")
+      }
+    } catch (err) {
+      setPwdError("An unexpected error occurred.")
+    } finally {
+      setPwdSaving(false)
+    }
   }
 
   if (loading) {
@@ -94,6 +143,22 @@ export default function DashboardPage() {
               <h3 className="font-semibold mb-4">Account</h3>
               <ul className="space-y-3 text-sm">
                 <li>
+                  <button
+                    onClick={() => {
+                      setCurrentPassword("")
+                      setNewPassword("")
+                      setConfirmPassword("")
+                      setPwdError("")
+                      setPwdSuccess("")
+                      setIsPwdModalOpen(true)
+                    }}
+                    className="text-primary hover:underline w-full text-left flex items-center gap-2 font-medium"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    Change Password
+                  </button>
+                </li>
+                <li>
                   <button onClick={handleLogout} className="text-red-500 hover:underline w-full text-left">
                     Logout
                   </button>
@@ -103,6 +168,75 @@ export default function DashboardPage() {
           </div>
         </div>
       </main>
+      {isPwdModalOpen && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-card border border-border rounded-xl shadow-xl max-w-md w-full overflow-hidden">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+              <h3 className="font-bold text-base flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-primary" />
+                Change Password
+              </h3>
+              <button onClick={() => setIsPwdModalOpen(false)} className="text-muted-foreground hover:text-foreground">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleChangePassword} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase text-muted-foreground mb-1">Current Password</label>
+                <div className="relative">
+                  <input
+                    type={showPwd ? "text" : "password"}
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 pr-10 text-sm border border-border rounded-lg bg-background"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPwd(!showPwd)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                  >
+                    {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold uppercase text-muted-foreground mb-1">New Password</label>
+                <input
+                  type={showPwd ? "text" : "password"}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  required
+                  minLength={6}
+                  placeholder="Minimum 6 characters"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold uppercase text-muted-foreground mb-1">Confirm New Password</label>
+                <input
+                  type={showPwd ? "text" : "password"}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                  minLength={6}
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background"
+                />
+              </div>
+              {pwdError && <p className="text-xs text-red-600 bg-red-50 px-3 py-2 rounded-lg">{pwdError}</p>}
+              {pwdSuccess && <p className="text-xs text-green-700 bg-green-50 px-3 py-2 rounded-lg">{pwdSuccess}</p>}
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setIsPwdModalOpen(false)} className="px-4 py-2 text-sm rounded-lg border border-border hover:bg-muted">
+                  Cancel
+                </button>
+                <button type="submit" disabled={pwdSaving} className="px-4 py-2 text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+                  {pwdSaving ? "Saving..." : "Save Password"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
       <Footer />
     </>
   )

@@ -1,13 +1,15 @@
 import { query } from "@/lib/db"
 import { verifyAdminToken } from "@/lib/auth-middleware"
+import { ensureBlogSeoColumns } from "@/lib/schema-helpers"
 
 export async function GET(req, { params }) {
   try {
     const { slug } = await params
+    await ensureBlogSeoColumns()
 
     const posts = await query(
-      `SELECT * FROM blog_posts WHERE slug = ? AND is_published = 1`,
-      [slug],
+      `SELECT * FROM blog_posts WHERE (slug = ? OR seo_slug = ?) AND is_published = 1`,
+      [slug, slug],
     )
     if (!posts.length) {
       return Response.json({ message: "Post not found" }, { status: 404 })
@@ -46,8 +48,9 @@ export async function PUT(req, { params }) {
     if (!slug) {
       return Response.json({ message: "Invalid blog post slug" }, { status: 400 });
     }
-    // Fetch id from slug
-    const posts = await query("SELECT id FROM blog_posts WHERE slug = ?", [slug]);
+    await ensureBlogSeoColumns();
+    // Fetch id from slug or seo_slug
+    const posts = await query("SELECT id FROM blog_posts WHERE slug = ? OR seo_slug = ?", [slug, slug]);
     if (!posts.length) {
       return Response.json({ message: "Blog post not found" }, { status: 404 });
     }
@@ -56,13 +59,15 @@ export async function PUT(req, { params }) {
     if (!title || !content || !category || !authorName) {
       return Response.json({ message: "Missing required fields" }, { status: 400 });
     }
-    const newSlug = title
+    const slugSource = seo_slug && seo_slug.trim() ? seo_slug : title;
+    const newSlug = slugSource
       .toLowerCase()
+      .trim()
       .replace(/\s+/g, "-")
       .replace(/[^\w-]/g, "");
     await query(
       `UPDATE blog_posts SET title = ?, slug = ?, excerpt = ?, content = ?, category = ?, tags = ?, featured_image = ?, author_name = ?, seo_title = ?, seo_slug = ?, seo_description = ?, focus_keyphrase = ? WHERE id = ?`,
-      [title, newSlug, excerpt, content, category, tags, featuredImage || null, authorName, seo_title || null, seo_slug || null, seo_description || null, focus_keyphrase || null, id],
+      [title, newSlug, excerpt, content, category, tags, featuredImage || null, authorName, seo_title || null, newSlug, seo_description || null, focus_keyphrase || null, id],
     );
     return Response.json({ message: "Blog post updated successfully" });
   } catch (error) {
@@ -82,8 +87,9 @@ export async function DELETE(req, { params }) {
     if (!slug) {
       return Response.json({ message: "Invalid blog post slug" }, { status: 400 });
     }
-    // Fetch id from slug
-    const posts = await query("SELECT id FROM blog_posts WHERE slug = ?", [slug]);
+    await ensureBlogSeoColumns();
+    // Fetch id from slug or seo_slug
+    const posts = await query("SELECT id FROM blog_posts WHERE slug = ? OR seo_slug = ?", [slug, slug]);
     if (!posts.length) {
       return Response.json({ message: "Blog post not found" }, { status: 404 });
     }

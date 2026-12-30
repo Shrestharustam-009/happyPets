@@ -89,6 +89,7 @@ export default function AdminTabReminders() {
         } else {
           setReminders(prev => prev.map(r => r.vaccination_id === id ? { ...r, reminder_status: status } : r));
         }
+        window.dispatchEvent(new Event("admin-notifications-refresh"))
       }
     } catch (err) {
       console.error(err);
@@ -101,6 +102,7 @@ export default function AdminTabReminders() {
       const res = await fetchWithAuth(`/api/admin/reminders/${id}`, { method: "DELETE" });
       if (res.ok) {
         setReminders(prev => prev.filter(r => r.vaccination_id !== id));
+        window.dispatchEvent(new Event("admin-notifications-refresh"))
       } else {
         alert("Failed to delete reminder");
       }

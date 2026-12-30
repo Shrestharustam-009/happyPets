@@ -2,7 +2,14 @@
 import { fetchWithAuth } from "@/lib/api"
 
 import { useState, useEffect, useRef } from "react"
-import { ClipboardCheck, Plus, Trash2, Eye, Paperclip, Printer, CheckCircle2 } from "lucide-react"
+import { ClipboardCheck, Plus, Trash2, Eye, Paperclip, Printer, CheckCircle2, Settings, X } from "lucide-react"
+
+const FALLBACK_FORM_TYPES = [
+  { id: 1, slug: "general", name: "General Treatment" },
+  { id: 2, slug: "surgery", name: "Surgical Consent" },
+  { id: 3, slug: "euthanasia", name: "Euthanasia" },
+  { id: 4, slug: "boarding", name: "Boarding/Kennel" },
+]
 
 
 export default function AdminTabConsentForms() {
@@ -13,6 +20,14 @@ export default function AdminTabConsentForms() {
   const [isViewModalOpen, setIsViewModalOpen] = useState(false)
   const [selectedForm, setSelectedForm] = useState(null)
   const [isAdmin, setIsAdmin] = useState(false)
+
+  // Form Types state (dynamic + manageable)
+  const [formTypes, setFormTypes] = useState(FALLBACK_FORM_TYPES)
+  const [isManageTypesOpen, setIsManageTypesOpen] = useState(false)
+  const [newTypeName, setNewTypeName] = useState("")
+  const [savingType, setSavingType] = useState(false)
+  const [deletingTypeId, setDeletingTypeId] = useState(null)
+  const [typeError, setTypeError] = useState("")
 
   // Filters
   const [searchTerm, setSearchTerm] = useState("")
@@ -87,9 +102,11 @@ export default function AdminTabConsentForms() {
   const [aftercare, setAftercare] = useState("Communal Cremation")
   const [checkIn, setCheckIn] = useState("")
   const [checkOut, setCheckOut] = useState("")
+  const [customFormNotes, setCustomFormNotes] = useState("")
 
   useEffect(() => {
     fetchConsentForms()
+    fetchFormTypes()
     fetchClients()
     fetchPets()
     const adminData = localStorage.getItem("admin")
@@ -100,6 +117,77 @@ export default function AdminTabConsentForms() {
       } catch (e) { }
     }
   }, [])
+
+  const fetchFormTypes = async () => {
+    try {
+      const res = await fetchWithAuth("/api/admin/consent-form-types")
+      if (res.ok) {
+        const data = await res.json()
+        if (Array.isArray(data)) {
+          setFormTypes(data)
+        }
+      }
+    } catch (error) {
+      console.error("Failed to fetch consent form types:", error)
+    }
+  }
+
+  const handleAddFormType = async (e) => {
+    e.preventDefault()
+    setTypeError("")
+    const trimmed = newTypeName.trim()
+    if (!trimmed) {
+      setTypeError("Please enter a form type name.")
+      return
+    }
+    setSavingType(true)
+    try {
+      const res = await fetchWithAuth("/api/admin/consent-form-types", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: trimmed }),
+      })
+      const data = await res.json()
+      if (res.ok) {
+        setFormTypes(prev => [...prev, data])
+        setNewTypeName("")
+      } else {
+        setTypeError(data.error || "Failed to add form type")
+      }
+    } catch (err) {
+      setTypeError("Failed to add form type")
+    } finally {
+      setSavingType(false)
+    }
+  }
+
+  const handleDeleteFormType = async (typeItem) => {
+    if (!confirm(`Delete "${typeItem.name}" from the Form Type dropdown? Existing saved forms will remain intact.`)) return
+    setDeletingTypeId(typeItem.id)
+    setTypeError("")
+    try {
+      const res = await fetchWithAuth(`/api/admin/consent-form-types/${typeItem.id}`, {
+        method: "DELETE",
+      })
+      if (res.ok) {
+        setFormTypes(prev => {
+          const remaining = prev.filter(t => t.id !== typeItem.id)
+          if (typeFilter === typeItem.slug) setTypeFilter("")
+          if (formType === typeItem.slug) {
+            setFormType(remaining[0]?.slug || "")
+          }
+          return remaining
+        })
+      } else {
+        const err = await res.json()
+        setTypeError(err.error || "Failed to delete form type")
+      }
+    } catch (err) {
+      setTypeError("Failed to delete form type")
+    } finally {
+      setDeletingTypeId(null)
+    }
+  }
 
   useEffect(() => {
     function handleClickOutside(event) {
@@ -348,6 +436,7 @@ export default function AdminTabConsentForms() {
       aftercare,
       checkIn,
       checkOut,
+      customFormNotes,
       signingMode
     }
 
@@ -382,7 +471,7 @@ export default function AdminTabConsentForms() {
     setClientId("")
     setClientSearchText("")
     setPetId("")
-    setFormType("surgery")
+    setFormType(formTypes.find(t => t.slug === "surgery")?.slug || formTypes[0]?.slug || "surgery")
     setAttachmentUrl("")
     setOwnerName("")
     setOwnerAddress("")
@@ -411,6 +500,7 @@ export default function AdminTabConsentForms() {
     setAftercare("Communal Cremation")
     setCheckIn("")
     setCheckOut("")
+    setCustomFormNotes("")
     setIsDrawingActive(false)
     setSigningMode("digital")
   }
@@ -541,6 +631,8 @@ export default function AdminTabConsentForms() {
   }
 
   const getFormTypeName = (type) => {
+    const matched = formTypes.find(t => t.slug === type)
+    if (matched) return matched.name
     switch (type) {
       case "general": return "General Treatment Consent"
       case "surgery": return "Surgical Consent Form"
@@ -599,17 +691,29 @@ export default function AdminTabConsentForms() {
           onChange={(e) => setSearchTerm(e.target.value)}
           className="flex-1 px-4 py-2 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 bg-background text-foreground text-sm"
         />
-        <select
-          value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value)}
-          className="w-full md:w-64 px-4 py-2 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 bg-background text-foreground text-sm"
-        >
-          <option value="">All Form Types</option>
-          <option value="general">General Treatment</option>
-          <option value="surgery">Surgical Consent</option>
-          <option value="euthanasia">Euthanasia</option>
-          <option value="boarding">Boarding/Kennel</option>
-        </select>
+        <div className="flex items-center gap-2">
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="w-full md:w-64 px-4 py-2 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 bg-background text-foreground text-sm"
+          >
+            <option value="">All Form Types</option>
+            {formTypes.map(ft => (
+              <option key={ft.id || ft.slug} value={ft.slug}>{ft.name}</option>
+            ))}
+          </select>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => { setTypeError(""); setNewTypeName(""); setIsManageTypesOpen(true) }}
+              className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-xl bg-background hover:bg-muted text-slate-700 text-xs font-semibold transition-colors shrink-0"
+              title="Add or Delete Form Types from Dropdown"
+            >
+              <Settings className="w-4 h-4" />
+              Manage Types
+            </button>
+          )}
+        </div>
       </div>
 
       {/* CONSENT FORMS TABLE */}
@@ -789,17 +893,27 @@ export default function AdminTabConsentForms() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Consent Form Type</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">Consent Form Type</label>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => { setTypeError(""); setNewTypeName(""); setIsManageTypesOpen(true) }}
+                      className="text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      Manage Types
+                    </button>
+                  )}
+                </div>
                 <select
                   value={formType}
                   onChange={(e) => setFormType(e.target.value)}
                   required
                   className="w-full px-3 py-2 border border-border rounded-lg bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
                 >
-                  <option value="surgery">Surgical Consent Form</option>
-                  <option value="general">General Treatment Consent</option>
-                  <option value="euthanasia">Euthanasia Consent</option>
-                  <option value="boarding">Boarding/Kennel Consent</option>
+                  {formTypes.map(ft => (
+                    <option key={ft.id || ft.slug} value={ft.slug}>{ft.name}</option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -1179,59 +1293,24 @@ export default function AdminTabConsentForms() {
                       </div>
                     )}
 
-                  {/* Legal Owner Declaration paragraph */}
-                  <div className="text-[11px] text-slate-800 leading-relaxed border-t border-slate-300 pt-5 mt-6 space-y-3 break-inside-avoid page-break-inside-avoid print:break-inside-avoid">
-                    <p>
-                      I&nbsp;
-                      <select
-                        value={declarationSalutation}
-                        onChange={(e) => setDeclarationSalutation(e.target.value)}
-                        className="bg-slate-50 focus:outline-none border-b border-slate-400 font-bold px-0.5 print:border-none"
-                      >
-                        <option value="Miss.">Miss.</option>
-                        <option value="Mr.">Mr.</option>
-                        <option value="Ms.">Ms.</option>
-                        <option value="Dr.">Dr.</option>
-                      </select>
-                      &nbsp;
-                      <input
-                        type="text"
-                        value={ownerName}
-                        onChange={(e) => setOwnerName(e.target.value)}
-                        placeholder="Owner Full Name"
-                        className="w-56 bg-transparent font-bold border-b border-slate-300 focus:border-primary focus:outline-none px-1 text-slate-900 inline-block print:border-none"
-                      />
-                      &nbsp;am the&nbsp;
-                      <label className="inline-flex items-center gap-1 font-bold cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={declarationOwnerType === "owner"}
-                          onChange={() => setDeclarationOwnerType("owner")}
-                          className="rounded border-slate-300 text-primary w-3.5 h-3.5"
+                    {/* Custom Form Type Fields */}
+                    {!["surgery", "general", "euthanasia", "boarding"].includes(formType) && (
+                      <div className="space-y-2 text-xs">
+                        <label className="block font-bold text-slate-700">Consent Details / Agreement Notes:</label>
+                        <textarea
+                          rows="4"
+                          value={customFormNotes}
+                          onChange={(e) => setCustomFormNotes(e.target.value)}
+                          placeholder="Type consent terms, procedure details, or notes..."
+                          className="w-full p-3 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-primary/30"
                         />
-                        <span>legal owner</span>
-                      </label>
-                      &nbsp;/&nbsp;
-                      <label className="inline-flex items-center gap-1 font-bold cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={declarationOwnerType === "authorized"}
-                          onChange={() => setDeclarationOwnerType("authorized")}
-                          className="rounded border-slate-300 text-primary w-3.5 h-3.5"
-                        />
-                        <span>authorized person for the owner</span>
-                      </label>
-                      &nbsp;of the animal described above. I understand that in performing the procedure/surgery my pet will receive anesthetic/treatments. All complications and risks involved in anesthesia/surgery have been fully explained to me. I hereby take full responsibility for the complication and risk involved during anesthesia/surgery/treatment.
-                    </p>
-                    <p>
-                      I am willingly giving my consent for anesthesia / surgery / treatment to be performed on the animal and will not hold <strong>Happy Pets Animal Clinic</strong> veterinarian responsible for any untoward happening. Also, I will not claim any compensation for untoward happening.
-                    </p>
-                    <p>
-                      Fees for these services have been explained to me and I am ready to pay it even if any untoward happening happens.
-                    </p>
+                      </div>
+                    )}
 
+                  {/* Signature section */}
+                  <div className="text-[11px] text-slate-800 leading-relaxed border-t border-slate-300 pt-5 mt-6 space-y-3 break-inside-avoid page-break-inside-avoid print:break-inside-avoid">
                     {/* Signatures inside same flow */}
-                    <div className="mt-8 border-t border-slate-200 pt-4 print:hidden">
+                    <div className="mt-4 pt-2 print:hidden">
                       <span className="block text-center text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Select Signature Method</span>
                       <div className="flex gap-3 justify-center mb-4">
                         <button
@@ -1765,28 +1844,20 @@ export default function AdminTabConsentForms() {
                       </div>
                     )}
 
-                  {/* Legal Owner Declaration paragraph */}
-                  <div className="text-[11px] text-slate-800 leading-relaxed border-t border-slate-300 pt-5 mt-6 space-y-3 break-inside-avoid page-break-inside-avoid print:break-inside-avoid">
-                    <p>
-                      I&nbsp;
-                      <span className="font-bold border-b border-slate-400 px-1">{selectedForm.parsedContent?.declarationSalutation || "Miss."}</span>
-                      &nbsp;
-                      <span className="font-bold border-b border-slate-400 px-1 text-slate-900">{selectedForm.parsedContent?.ownerName || selectedForm.client_name}</span>
-                      &nbsp;am the&nbsp;
-                      <span className="font-bold underline">
-                        {selectedForm.parsedContent?.declarationOwnerType === "owner" ? "legal owner" : "authorized person for the owner"}
-                      </span>
-                      &nbsp;of the animal described above. I understand that in performing the procedure/surgery my pet will receive anesthetic/treatments. All complications and risks involved in anesthesia/surgery have been fully explained to me. I hereby take full responsibility for the complication and risk involved during anesthesia/surgery/treatment.
-                    </p>
-                    <p>
-                      I am willingly giving my consent for anesthesia / surgery / treatment to be performed on the animal and will not hold <strong>Happy Pets Animal Clinic</strong> veterinarian responsible for any untoward happening. Also, I will not claim any compensation for untoward happening.
-                    </p>
-                    <p>
-                      Fees for these services have been explained to me and I am ready to pay it even if any untoward happening happens.
-                    </p>
+                    {/* Custom Form Type details */}
+                    {!["surgery", "general", "euthanasia", "boarding"].includes(selectedForm.form_type) && selectedForm.parsedContent?.customFormNotes && (
+                      <div className="text-xs space-y-1">
+                        <span className="block font-bold text-slate-700">Consent Details / Agreement Notes:</span>
+                        <div className="p-3 border border-slate-250 rounded-lg bg-slate-50 leading-relaxed text-slate-800 whitespace-pre-wrap">
+                          {selectedForm.parsedContent.customFormNotes}
+                        </div>
+                      </div>
+                    )}
 
+                  {/* Signature section */}
+                  <div className="text-[11px] text-slate-800 leading-relaxed border-t border-slate-300 pt-5 mt-6 space-y-3 break-inside-avoid page-break-inside-avoid print:break-inside-avoid">
                     {/* Signatures inside same flow */}
-                    <div className="flex justify-end mt-16 pr-8 print:mt-12">
+                    <div className="flex justify-end mt-12 pr-8 print:mt-10">
                       <div className="w-[240px] text-center space-y-1.5 flex flex-col items-center">
                         {selectedForm.attachment_url && (selectedForm.attachment_url.endsWith('.png') || selectedForm.attachment_url.endsWith('.jpg') || selectedForm.attachment_url.endsWith('.jpeg') || selectedForm.attachment_url.startsWith('data:image')) && (
                           <img src={selectedForm.attachment_url} alt="Signature" className="h-14 object-contain mb-1" />
@@ -1820,6 +1891,82 @@ export default function AdminTabConsentForms() {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* MANAGE FORM TYPES MODAL (ADD / DELETE DROPDOWN OPTIONS) */}
+      {isManageTypesOpen && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[60] p-4 print:hidden">
+          <div className="bg-background border border-border rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2">
+                <Settings className="w-5 h-5 text-primary" />
+                <h3 className="font-bold text-base text-slate-900">Manage Consent Form Types</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsManageTypesOpen(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-200/60"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-5">
+              <form onSubmit={handleAddFormType} className="flex gap-2">
+                <input
+                  type="text"
+                  value={newTypeName}
+                  onChange={(e) => { setNewTypeName(e.target.value); setTypeError("") }}
+                  placeholder="New form type (e.g. Dental Waiver)"
+                  className="flex-1 px-3 py-2 text-sm border border-border rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+                <button
+                  type="submit"
+                  disabled={savingType}
+                  className="px-4 py-2 bg-primary text-primary-foreground font-semibold rounded-lg text-xs hover:bg-primary/90 disabled:opacity-50 shrink-0"
+                >
+                  {savingType ? "Adding..." : "+ Add"}
+                </button>
+              </form>
+
+              {typeError && (
+                <p className="text-xs font-medium text-red-600 bg-red-50 px-3 py-2 rounded-lg">{typeError}</p>
+              )}
+
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                {formTypes.length === 0 ? (
+                  <p className="text-xs text-muted-foreground italic text-center py-4">No form types configured. Add one above.</p>
+                ) : (
+                  formTypes.map(ft => (
+                    <div key={ft.id || ft.slug} className="flex items-center justify-between px-3 py-2.5 border border-border rounded-xl bg-muted/20">
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">{ft.name}</p>
+                        <p className="text-[10px] text-muted-foreground font-mono">{ft.slug}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteFormType(ft)}
+                        disabled={deletingTypeId === ft.id}
+                        className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
+                        title={`Delete ${ft.name} from dropdown`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+            <div className="px-6 py-3 bg-muted/40 border-t border-border flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsManageTypesOpen(false)}
+                className="px-4 py-2 bg-slate-900 text-white text-xs font-bold rounded-xl hover:bg-slate-800"
+              >
+                Done
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
