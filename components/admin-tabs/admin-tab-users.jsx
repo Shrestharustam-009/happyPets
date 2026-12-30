@@ -9,8 +9,7 @@ const ALL_TAB_OPTIONS = [
   { id: "appointments", label: "Appointments" },
   { id: "reminders", label: "Reminders" },
   { id: "medical_records", label: "Medical Records" },
-  // Hidden from admin sidebar per request
-  // { id: "vaccinations", label: "Vaccinations" },
+  { id: "vaccinations", label: "Vaccinations" },
   { id: "consent_forms", label: "Consent Forms" },
   { id: "test_reports", label: "Test Reports" },
   { id: "billing", label: "Billing" },

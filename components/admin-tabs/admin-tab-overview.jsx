@@ -2,7 +2,7 @@
 import { fetchWithAuth } from "@/lib/api"
 
 import { useState, useEffect } from "react"
-import { Users, FileText, Activity, AlertTriangle, TrendingUp, Package, Clock, ArrowRight, UserPlus, FilePlus, Bell, CalendarCheck, Stethoscope, Syringe, ShoppingBag, DollarSign, Shield, Zap } from "lucide-react"
+import { Users, FileText, Activity, AlertTriangle, TrendingUp, Package, Clock, ArrowRight, UserPlus, FilePlus, Bell, CalendarCheck, Stethoscope, Syringe, ShoppingBag, DollarSign, Shield, Zap, Search, ClipboardCheck, FlaskConical, BookOpen, ShoppingCart, RefreshCw, Download, ExternalLink, X, Calendar } from "lucide-react"
 import Link from "next/link"
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts'
 
@@ -31,6 +31,17 @@ export default function AdminTabOverview() {
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
   const [role, setRole] = useState("admin")
+  const [allActivities, setAllActivities] = useState([])
+  const [totalMatched, setTotalMatched] = useState(0)
+  const [activityCounts, setActivityCounts] = useState({})
+  const [loadingActivities, setLoadingActivities] = useState(true)
+  const [activitySearch, setActivitySearch] = useState("")
+  const [activityTypeFilter, setActivityTypeFilter] = useState("All")
+  const [activityRange, setActivityRange] = useState("all") // all | today | 7d | 30d
+  const [activityDate, setActivityDate] = useState("")
+  const [activityLimit, setActivityLimit] = useState(50)
+  const [expandedRowUid, setExpandedRowUid] = useState(null)
+  const [refreshNonce, setRefreshNonce] = useState(0)
   const prefix = role === 'vet' ? '/vet' : role === 'reception' ? '/receptionist' : '/admin'
 
   useEffect(() => {
@@ -45,6 +56,37 @@ export default function AdminTabOverview() {
       }
     }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      setLoadingActivities(true)
+      try {
+        const params = new URLSearchParams()
+        if (activitySearch.trim()) params.set("search", activitySearch.trim())
+        if (activityTypeFilter !== "All") params.set("type", activityTypeFilter)
+        if (activityRange !== "all") params.set("range", activityRange)
+        if (activityDate) params.set("date", activityDate)
+        params.set("limit", String(activityLimit))
+
+        const res = await fetchWithAuth(`/api/admin/activities?${params.toString()}`)
+        if (res.ok && !cancelled) {
+          const data = await res.json()
+          setAllActivities(data.activities || [])
+          setTotalMatched(data.totalMatched || 0)
+          setActivityCounts(data.counts || {})
+        }
+      } catch (e) {
+        console.error("Failed to fetch activities:", e)
+      } finally {
+        if (!cancelled) setLoadingActivities(false)
+      }
+    }, activitySearch ? 250 : 0)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [activitySearch, activityTypeFilter, activityRange, activityDate, activityLimit, refreshNonce])
 
   const fetchStats = async () => {
     try {
@@ -113,10 +155,52 @@ export default function AdminTabOverview() {
     { label: 'Services', value: m.activeServices, icon: Shield, bg: 'bg-sky-100/50', text: 'text-sky-800' },
   ]
 
-  // Filter activities to exclude Billing for Vets
-  const filteredActivities = isVet 
-    ? stats.activityFeed.filter(item => item.type !== 'Billing')
-    : stats.activityFeed
+  // Filter activities to exclude Billing/Order for Vets
+  const filteredActivities = isVet
+    ? allActivities.filter(item => item.type !== 'Billing' && item.type !== 'Order')
+    : allActivities
+
+  const activityTypes = isVet
+    ? ['All', 'Medical', 'Test Report', 'Vaccination', 'Reminder', 'Appointment', 'Consent Form', 'Registration', 'Blog']
+    : ['All', 'Medical', 'Test Report', 'Vaccination', 'Reminder', 'Billing', 'Appointment', 'Consent Form', 'Order', 'Registration', 'Blog']
+
+  const formatActivityDate = (dateVal) => {
+    if (!dateVal) return "—"
+    const d = new Date(dateVal)
+    if (isNaN(d.getTime())) return "—"
+    const now = new Date()
+    const dStr = d.toDateString()
+    if (dStr === now.toDateString()) return "Today"
+    const yesterday = new Date(now)
+    yesterday.setDate(now.getDate() - 1)
+    if (dStr === yesterday.toDateString()) return "Yesterday"
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+  }
+
+  const exportActivitiesCsv = () => {
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`
+    const headers = ["Date", "Type", "Pet", "Owner", "Phone", "Title", "Details", "Status", "Amount", "Staff"]
+    const rows = filteredActivities.map(a => [
+      a.date ? new Date(a.date).toISOString().slice(0, 10) : "",
+      a.type,
+      a.pet_name || "",
+      a.owner_name || "",
+      a.owner_phone || "",
+      a.title || "",
+      a.description || "",
+      a.status || "",
+      a.amount || "",
+      a.staff || "",
+    ].map(esc).join(","))
+    const csv = [headers.join(","), ...rows].join("\n")
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `happypets_activities_${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
 
   return (
     <div className="space-y-6">
@@ -263,45 +347,310 @@ export default function AdminTabOverview() {
         </div>
       </div>
 
-      {/* ===== BOTTOM ROW: ACTIVITY + RECENT PATIENTS ===== */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Activity Feed */}
-        <div className="bg-background rounded-2xl border border-border shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b border-border">
-            <h2 className="text-base font-bold">Activity Feed</h2>
-            <p className="text-[11px] text-muted-foreground">Latest clinic actions</p>
-          </div>
-          <div className="divide-y divide-border max-h-[380px] overflow-y-auto">
-            {filteredActivities.length === 0 ? (
-              <div className="p-6 text-center text-muted-foreground text-sm">No recent activity</div>
-            ) : filteredActivities.map((item, i) => (
-              <div key={i} className="px-5 py-3 hover:bg-muted/30 transition-colors flex items-start gap-3">
-                <div className={`mt-0.5 p-1.5 rounded-lg shrink-0 ${
-                  item.type === 'Medical' ? 'bg-blue-100 text-blue-600' :
-                  item.type === 'Vaccination' ? 'bg-sky-100 text-sky-600' :
-                  'bg-indigo-100 text-indigo-600'
-                }`}>
-                  {item.type === 'Medical' ? <Activity className="w-3 h-3" /> :
-                   item.type === 'Vaccination' ? <Syringe className="w-3 h-3" /> :
-                   <DollarSign className="w-3 h-3" />}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm font-bold text-foreground truncate">{item.pet_name || 'System'}</span>
-                    <span className="text-[10px] text-muted-foreground whitespace-nowrap ml-2 flex items-center gap-1"><Clock className="w-2.5 h-2.5" />{new Date(item.date).toLocaleDateString()}</span>
-                  </div>
-                  <p className="text-xs text-muted-foreground truncate mt-0.5">{item.description}</p>
-                  <span className={`inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded ${
-                    item.type === 'Medical' ? 'bg-blue-100 text-blue-700' :
-                    item.type === 'Vaccination' ? 'bg-sky-100 text-sky-700' :
-                    'bg-indigo-100 text-indigo-700'
-                  }`}>{item.type}</span>
-                </div>
+      {/* ===== FULL-ROW ALL SOFTWARE ACTIVITIES HUB ===== */}
+      <div className="bg-background rounded-2xl border border-border shadow-sm overflow-hidden">
+        {/* Header & Action Controls */}
+        <div className="px-6 py-4 border-b border-border space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-lg font-bold text-foreground">All Software Activities</h2>
+                <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                  {totalMatched.toLocaleString()} matched
+                </span>
               </div>
-            ))}
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Unified clinic audit trail across medical visits, lab reports, billing, reminders, appointments, orders, and registrations
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setRefreshNonce(n => n + 1)}
+                disabled={loadingActivities}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-border rounded-lg hover:bg-muted transition-colors disabled:opacity-50"
+                title="Refresh activity log"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingActivities ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+              <button
+                type="button"
+                onClick={exportActivitiesCsv}
+                disabled={filteredActivities.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-40"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export CSV
+              </button>
+            </div>
+          </div>
+
+          {/* Search + Date Filters Row */}
+          <div className="flex flex-col lg:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                value={activitySearch}
+                onChange={(e) => { setActivitySearch(e.target.value); setActivityLimit(50) }}
+                placeholder="Search by pet, owner, phone, diagnosis, invoice #, or vaccine (e.g. Maya)..."
+                className="w-full pl-9 pr-8 py-2 text-sm border border-border rounded-xl bg-muted/20 focus:bg-background focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+              />
+              {activitySearch && (
+                <button
+                  type="button"
+                  onClick={() => setActivitySearch("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  title="Clear search"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="inline-flex rounded-xl border border-border bg-muted/20 p-0.5">
+                {[
+                  { key: "today", label: "Today" },
+                  { key: "7d", label: "7 Days" },
+                  { key: "30d", label: "30 Days" },
+                  { key: "all", label: "All Time" },
+                ].map(opt => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => { setActivityDate(""); setActivityRange(opt.key); setActivityLimit(50) }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      !activityDate && activityRange === opt.key
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative flex items-center">
+                <Calendar className="w-3.5 h-3.5 absolute left-2.5 text-muted-foreground pointer-events-none" />
+                <input
+                  type="date"
+                  value={activityDate}
+                  onChange={(e) => { setActivityDate(e.target.value); setActivityLimit(50) }}
+                  className="pl-8 pr-2 py-1.5 text-xs border border-border rounded-xl bg-background font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  title="Filter exact date"
+                />
+                {activityDate && (
+                  <button
+                    type="button"
+                    onClick={() => setActivityDate("")}
+                    className="ml-1 p-1 text-muted-foreground hover:text-foreground"
+                    title="Clear date filter"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Category Filter Pills with Live Counts */}
+          <div className="flex flex-wrap gap-1.5">
+            {activityTypes.map(typeName => {
+              const count = typeName === "All"
+                ? (isVet
+                    ? Object.entries(activityCounts).reduce((sum, [k, v]) => (k !== "All" && k !== "Billing" && k !== "Order" ? sum + Number(v || 0) : sum), 0)
+                    : (activityCounts.All ?? 0))
+                : (activityCounts[typeName] ?? 0)
+              const active = activityTypeFilter === typeName
+              return (
+                <button
+                  key={typeName}
+                  type="button"
+                  onClick={() => { setActivityTypeFilter(typeName); setActivityLimit(50) }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-colors border ${
+                    active
+                      ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                      : "bg-muted/30 text-muted-foreground border-border hover:bg-muted"
+                  }`}
+                >
+                  <span>{typeName}</span>
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${active ? "bg-white/20 text-white" : "bg-background text-slate-600"}`}>
+                    {count}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         </div>
 
+        {/* Full-Width Responsive Activity Table */}
+        <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
+          {loadingActivities && filteredActivities.length === 0 ? (
+            <div className="p-12 text-center text-muted-foreground text-sm">Loading clinic activities...</div>
+          ) : filteredActivities.length === 0 ? (
+            <div className="p-12 text-center text-muted-foreground text-sm">
+              No activities match your current search or filter.
+            </div>
+          ) : (
+            <table className="w-full text-sm text-left min-w-[820px]">
+              <thead className="bg-muted/40 border-b border-border text-[11px] font-bold uppercase tracking-wider text-muted-foreground sticky top-0 z-10 backdrop-blur-sm">
+                <tr>
+                  <th className="px-5 py-3">Type</th>
+                  <th className="px-4 py-3">Patient & Owner</th>
+                  <th className="px-4 py-3">Activity Details</th>
+                  <th className="px-4 py-3">Status / Amount</th>
+                  <th className="px-4 py-3">Date & Staff</th>
+                  <th className="px-5 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {filteredActivities.map((item, i) => {
+                  const styleMap = {
+                    "Medical": { icon: "bg-blue-100 text-blue-600", badge: "bg-blue-100 text-blue-700" },
+                    "Test Report": { icon: "bg-purple-100 text-purple-600", badge: "bg-purple-100 text-purple-700" },
+                    "Vaccination": { icon: "bg-sky-100 text-sky-600", badge: "bg-sky-100 text-sky-700" },
+                    "Reminder": { icon: "bg-amber-100 text-amber-700", badge: "bg-amber-100 text-amber-800" },
+                    "Billing": { icon: "bg-indigo-100 text-indigo-600", badge: "bg-indigo-100 text-indigo-700" },
+                    "Appointment": { icon: "bg-cyan-100 text-cyan-700", badge: "bg-cyan-100 text-cyan-800" },
+                    "Consent Form": { icon: "bg-teal-100 text-teal-700", badge: "bg-teal-100 text-teal-800" },
+                    "Order": { icon: "bg-orange-100 text-orange-600", badge: "bg-orange-100 text-orange-800" },
+                    "Registration": { icon: "bg-emerald-100 text-emerald-700", badge: "bg-emerald-100 text-emerald-800" },
+                    "Blog": { icon: "bg-pink-100 text-pink-700", badge: "bg-pink-100 text-pink-800" },
+                  }
+                  const st = styleMap[item.type] || { icon: "bg-slate-100 text-slate-600", badge: "bg-slate-100 text-slate-700" }
+                  const isExpanded = expandedRowUid === (item.uid || i)
+                  const statusLower = String(item.status || "").toLowerCase()
+                  const statusClass =
+                    statusLower === "paid" || statusLower === "completed" || statusLower === "complete" || statusLower === "signed" || statusLower === "delivered" || statusLower === "published"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : statusLower === "overdue" || statusLower === "cancelled"
+                      ? "bg-red-50 text-red-700 border-red-200"
+                      : statusLower === "pending" || statusLower === "scheduled"
+                      ? "bg-amber-50 text-amber-700 border-amber-200"
+                      : "bg-slate-100 text-slate-700 border-slate-200"
+
+                  return (
+                    <tr key={item.uid || i} className="hover:bg-muted/25 transition-colors align-top">
+                      <td className="px-5 py-3.5 whitespace-nowrap">
+                        <div className="flex items-center gap-2.5">
+                          <div className={`p-1.5 rounded-lg shrink-0 ${st.icon}`}>
+                            {item.type === 'Medical' ? <Activity className="w-3.5 h-3.5" /> :
+                             item.type === 'Test Report' ? <FlaskConical className="w-3.5 h-3.5" /> :
+                             item.type === 'Vaccination' ? <Syringe className="w-3.5 h-3.5" /> :
+                             item.type === 'Reminder' ? <Bell className="w-3.5 h-3.5" /> :
+                             item.type === 'Appointment' ? <CalendarCheck className="w-3.5 h-3.5" /> :
+                             item.type === 'Consent Form' ? <ClipboardCheck className="w-3.5 h-3.5" /> :
+                             item.type === 'Order' ? <ShoppingCart className="w-3.5 h-3.5" /> :
+                             item.type === 'Registration' ? <UserPlus className="w-3.5 h-3.5" /> :
+                             item.type === 'Blog' ? <BookOpen className="w-3.5 h-3.5" /> :
+                             <DollarSign className="w-3.5 h-3.5" />}
+                          </div>
+                          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${st.badge}`}>
+                            {item.type}
+                          </span>
+                        </div>
+                      </td>
+
+                      <td className="px-4 py-3.5 min-w-[160px]">
+                        <div className="font-bold text-foreground text-sm">
+                          {item.pet_name || item.owner_name || "Clinic"}
+                        </div>
+                        {item.pet_name && item.owner_name && (
+                          <div className="text-xs text-muted-foreground">Owner: {item.owner_name}</div>
+                        )}
+                        {item.owner_phone && (
+                          <div className="text-[11px] text-muted-foreground/80">{item.owner_phone}</div>
+                        )}
+                      </td>
+
+                      <td
+                        className="px-4 py-3.5 max-w-md cursor-pointer"
+                        onClick={() => setExpandedRowUid(isExpanded ? null : (item.uid || i))}
+                        title="Click to expand/collapse details"
+                      >
+                        <div className="font-semibold text-foreground text-sm">{item.title}</div>
+                        <p className={`text-xs text-muted-foreground mt-0.5 ${isExpanded ? "whitespace-pre-wrap" : "line-clamp-2"}`}>
+                          {item.description}
+                        </p>
+                      </td>
+
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        <div className="flex flex-col items-start gap-1">
+                          {item.amount && (
+                            <span className="text-xs font-extrabold text-emerald-700">{item.amount}</span>
+                          )}
+                          {item.status && (
+                            <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded border ${statusClass}`}>
+                              {item.status}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        <div className="text-xs font-semibold text-foreground flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-muted-foreground" />
+                          {formatActivityDate(item.date)}
+                        </div>
+                        {item.staff && (
+                          <div className="text-[11px] text-muted-foreground mt-0.5">{item.staff}</div>
+                        )}
+                      </td>
+
+                      <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {item.external_url && (
+                            <a
+                              href={item.external_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              View
+                            </a>
+                          )}
+                          {item.action_path && (
+                            <Link
+                              href={`${prefix}/${item.action_path}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg transition-colors"
+                            >
+                              Open
+                              <ArrowRight className="w-3 h-3" />
+                            </Link>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {/* Footer with Load More */}
+        <div className="px-6 py-3 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>
+            Showing <strong className="text-foreground">{filteredActivities.length}</strong> of <strong className="text-foreground">{totalMatched.toLocaleString()}</strong> matching activities
+          </span>
+          {allActivities.length < totalMatched && (
+            <button
+              type="button"
+              onClick={() => setActivityLimit(l => l + 50)}
+              disabled={loadingActivities}
+              className="px-4 py-1.5 bg-white border border-border rounded-lg font-bold text-primary hover:bg-muted transition-colors shadow-xs disabled:opacity-50"
+            >
+              {loadingActivities ? "Loading..." : "Load More (+50)"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ===== SECONDARY ROW: RECENT PATIENTS & LOW STOCK ALERTS ===== */}
+      <div className={`grid gap-6 ${isVet ? 'grid-cols-1' : 'lg:grid-cols-2'}`}>
         {/* Recent Patients */}
         <div className="bg-background rounded-2xl border border-border shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-border flex items-center justify-between">
@@ -310,7 +659,7 @@ export default function AdminTabOverview() {
               <p className="text-[11px] text-muted-foreground">Newly registered</p>
             </div>
           </div>
-          <div className="divide-y divide-border max-h-[380px] overflow-y-auto">
+          <div className="divide-y divide-border max-h-[340px] overflow-y-auto">
             {(stats.recentPatients || []).length === 0 ? (
               <div className="p-6 text-center text-muted-foreground text-sm">No patients yet</div>
             ) : stats.recentPatients.map((pet, i) => (
@@ -329,12 +678,9 @@ export default function AdminTabOverview() {
             ))}
           </div>
         </div>
-      </div>
 
-      {/* ===== LOW STOCK & VACCINATION REMINDERS (Admin Only) ===== */}
-      {!isVet && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          {/* Low Stock Reminders */}
+        {/* Low Stock Reminders (Admin Only; Vaccination Reminders hidden per request) */}
+        {!isVet && (
           <div className="bg-background rounded-2xl border border-border shadow-sm overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -375,78 +721,8 @@ export default function AdminTabOverview() {
               ))}
             </div>
           </div>
-
-          {/* Vaccination Reminders */}
-          <div className="bg-background rounded-2xl border border-border shadow-sm overflow-hidden">
-            <div className="px-6 py-4 border-b border-border flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-red-100 text-red-600"><Syringe className="w-4 h-4" /></div>
-                <div>
-                  <h2 className="text-base font-bold">Vaccination Reminders</h2>
-                  <p className="text-[11px] text-muted-foreground">Overdue & upcoming vaccinations</p>
-                </div>
-              </div>
-              <Link href={`${prefix}/reminders`} className="text-xs font-bold text-primary hover:underline">View All</Link>
-            </div>
-            <div className="max-h-[340px] overflow-y-auto">
-              {/* Overdue */}
-              {(stats.alerts.overdueVaccinesList || []).length > 0 && (
-                <div>
-                  <div className="px-5 py-2 bg-red-50 text-red-700 text-[11px] font-bold uppercase tracking-wider">Overdue</div>
-                  {stats.alerts.overdueVaccinesList.map((v, i) => (
-                    <div key={`o-${i}`} className="px-5 py-3 border-b border-border hover:bg-red-50/30 transition-colors flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-full bg-red-100 text-red-600 flex items-center justify-center font-black text-xs shrink-0">
-                          {v.pet_name?.charAt(0)?.toUpperCase() || '?'}
-                        </div>
-                        <div>
-                          <div className="font-semibold text-sm">{v.pet_name} <span className="text-muted-foreground font-normal">· {v.vaccine_name}</span></div>
-                          <div className="text-[11px] text-muted-foreground">Owner: {v.owner_name}{v.phone ? ` · ${v.phone}` : ''}</div>
-                        </div>
-                      </div>
-                      <span className="text-[11px] font-bold text-red-600 bg-red-100 px-2 py-1 rounded-lg whitespace-nowrap">
-                        {new Date(v.next_due_date).toLocaleDateString()}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {/* Upcoming */}
-              {(stats.alerts.upcomingVaccinesList || []).length > 0 && (
-                <div>
-                  <div className="px-5 py-2 bg-amber-50 text-amber-700 text-[11px] font-bold uppercase tracking-wider">Upcoming</div>
-                  {stats.alerts.upcomingVaccinesList.map((v, i) => {
-                    const daysLeft = Math.ceil((new Date(v.next_due_date) - new Date()) / (1000 * 60 * 60 * 24))
-                    return (
-                      <div key={`u-${i}`} className="px-5 py-3 border-b border-border hover:bg-amber-50/30 transition-colors flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center font-black text-xs shrink-0">
-                            {v.pet_name?.charAt(0)?.toUpperCase() || '?'}
-                          </div>
-                          <div>
-                            <div className="font-semibold text-sm">{v.pet_name} <span className="text-muted-foreground font-normal">· {v.vaccine_name}</span></div>
-                            <div className="text-[11px] text-muted-foreground">Owner: {v.owner_name}{v.phone ? ` · ${v.phone}` : ''}</div>
-                          </div>
-                        </div>
-                        <span className="text-[11px] font-bold text-amber-600 bg-amber-100 px-2 py-1 rounded-lg whitespace-nowrap">
-                          {daysLeft <= 0 ? 'Today' : daysLeft === 1 ? 'Tomorrow' : `In ${daysLeft} days`}
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-              {(stats.alerts.overdueVaccinesList || []).length === 0 && (stats.alerts.upcomingVaccinesList || []).length === 0 && (
-                <div className="p-8 text-center">
-                  <Shield className="w-8 h-8 mx-auto mb-2 text-green-500 opacity-60" />
-                  <div className="text-sm font-semibold text-green-600">All vaccinations are up to date</div>
-                  <div className="text-xs text-muted-foreground mt-1">No pending reminders</div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }

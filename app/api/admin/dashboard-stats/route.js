@@ -140,7 +140,7 @@ export async function GET(request) {
         overdueVaccinesList,
         upcomingVaccinesList,
       }
-    })
+    }, { headers: { "Cache-Control": "no-store" } })
 
   } catch (error) {
     console.error("[v0] Dashboard Stats Error:", error)

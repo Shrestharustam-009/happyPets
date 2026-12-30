@@ -242,8 +242,7 @@ export default function AdminDashboardLayout({ children }) {
     { id: "appointments", label: "Appointments", path: `${prefix}/appointments`, icon: Calendar },
     { id: "reminders", label: "Reminders", path: `${prefix}/reminders`, icon: Bell },
     { id: "medical_records", label: "Medical Records", path: `${prefix}/medical-records`, icon: FileText },
-    // Hidden from admin sidebar per request — routes, components, and database data remain intact
-    // { id: "vaccinations", label: "Vaccinations", path: `${prefix}/vaccinations`, icon: Syringe },
+    { id: "vaccinations", label: "Vaccinations", path: `${prefix}/vaccinations`, icon: Syringe },
     { id: "consent_forms", label: "Consent Forms", path: `${prefix}/consent-forms`, icon: ClipboardCheck },
     { id: "test_reports", label: "Test Reports", path: `${prefix}/test-reports`, icon: FlaskConical },
     { id: "billing", label: "Billing", path: `${prefix}/billing`, icon: DollarSign },
